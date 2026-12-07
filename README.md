@@ -1,24 +1,61 @@
-# Frontdesk
+# Landing-pages-  (Frontdesk)
 
-A link-in-bio landing page platform for businesses. Every account gets a public
-page — listings, links, gallery, hours, testimonials and an enquiry form — plus
-a dashboard for editing it, reading the leads it produces, and seeing what
-people actually tapped.
+**What it is.** "Frontdesk", a multi-tenant link-in-bio landing-page platform for businesses, built with Next.js 16, React 19, Tailwind 4 and SQLite (`node:sqlite`). **What it does.** Every account gets a public page at `/p/<handle>` (quick actions, listings or menu, links, gallery, hours, testimonials, enquiry form) and a dashboard (page builder, showcase editor, lead pipeline, analytics, QR/NFC/vCard sharing, team seats, plan screens), plus an operator console at `/admin`. **Status: working product, not deployed from this repo.** `npm run test:tenancy` passes (34 of 34); billing is not wired to a payment processor and no email is sent.
 
-It is a complete, working product: sign-up, onboarding, page builder, content
-management, lead pipeline, analytics, QR/NFC/vCard sharing, team seats and
-billing screens, with the public pages that all of it feeds.
+## Where it fits
+
+Standalone as far as the code shows: it does not mention Ghost, NODE, GCR or CyberCheck, and has its own SQLite database and accounts. Its idea (a business gets a landing page, a QR code and a lead inbox) is close to the "sales pages" and "link tree" style repos in the same account, but nothing here links to them. The branch is named `claude/link-tree-platform-xedfzi`.
+
+## How it works
+
+1. Sign-up (`src/app/(auth)/signup`, `src/lib/actions/auth.ts`) creates a user, a session cookie (opaque random token stored in a `sessions` table; passwords hashed with scrypt in `src/lib/passwords.ts`) and a site, then sends the user through four onboarding steps (`/onboarding`, `src/lib/actions/onboarding.ts`).
+2. `src/lib/db.ts` opens SQLite (`FRONTDESK_DB_PATH`, default `data/frontdesk.db`, WAL mode) and creates the tables `teams`, `users`, `sites`, `links`, `items`, `leads`, `events`, `testimonials`, `media`, `sessions`, plus a `schema_migrations` run-once list. `src/lib/repo.ts` and `src/lib/users.ts` hold the queries.
+3. The dashboard (`src/app/dashboard/*`) edits through server actions in `src/lib/actions/*`. Every mutation that takes an id from the client passes the guard in `src/lib/tenant.ts`, which refuses rows whose `site_id` is not the caller's.
+4. The public page (`src/app/p/[slug]/page.tsx`, `src/components/public/*`) renders ten reorderable sections with a theme resolved to CSS variables (`src/lib/themes.ts`) and per-vertical vocabulary (`src/lib/vocab.ts`). Item detail pages are at `/p/<slug>/i/<id>`.
+5. Visitors generate `events` through `/api/track` and leads through `/api/leads` (rate limited by `src/lib/rate-limit.ts`, in-process). Owners read them in Leads and Analytics (`src/lib/analytics.ts`) and can export CSV (`/api/leads/export`).
+6. Plan limits come from `src/config/plans.ts` and are enforced by `src/lib/entitlements.ts`. `/admin` is open only to emails in `ADMIN_EMAILS` (everyone else gets a 404) and can change plans, grant credits, feature or suspend tenants.
+7. Uploads are stored as blobs in SQLite and served from `/api/media/[id]`; demo images come from `/api/img/[seed]`; QR codes from `/api/qr/[slug]`, contact cards from `/api/vcard/[slug]`, share covers from `/api/cover`.
+
+## What's inside
+
+| Path | Contents |
+|---|---|
+| `src/app/` | routes: marketing home, `(auth)` login and signup, `onboarding`, `dashboard/*` (overview, builder, links, showcase, testimonials, leads, analytics, studio, share, team, settings), `admin`, `p/[slug]` public pages, `legal/[doc]`, `suspended`, and 9 API route handlers |
+| `src/components/` | `ui/`, `dashboard/`, `public/`, `marketing/`, `admin/`, onboarding and brand components |
+| `src/lib/` | db, repo, auth, users, tenant guard, entitlements, billing, rate limit, themes, vocab, analytics, local draft writer (`writer.ts`), server actions, seed helpers |
+| `src/config/` | brand, plans, features, marketing copy, reserved handles, rate limits (the white-label layer) |
+| `scripts/` | `seed.ts` (seven demo businesses with 60 days of traffic) and `test-tenancy.ts` (the unit suite) |
+| `tests/` | Playwright browser suites (`routes`, `flow`, `isolation`, `limits`, `security`, `responsive`), runner `run.mjs`, `README.md` |
+| `AGENTS.md`, `CLAUDE.md` | agent notes: a Next.js 16 warning to read the bundled docs before coding |
+| Config | `package.json`, `next.config.ts`, `postcss.config.mjs`, `tsconfig.json`, `.env.example` |
+
+## Run / deploy
 
 ```bash
 npm install
-npm run seed     # loads seven demo businesses with 60 days of traffic
-npm run dev      # http://localhost:3000
+npm run seed          # demo businesses
+npm run dev           # http://localhost:3000
+npm run build && npm start
+npm run test:tenancy  # no server needed; I ran it: 34 passed, 0 failed
+npm run test:browser  # Playwright against a running app (needs npx playwright install chromium); not run
 ```
+Requires a Node with `node:sqlite` (I used v22.23). No Dockerfile or hosting config. Env var names (from `.env.example`): `FRONTDESK_DB_PATH`, `NEXT_PUBLIC_BRAND_NAME`, `NEXT_PUBLIC_BRAND_TAGLINE`, `NEXT_PUBLIC_BASE_URL`, `NEXT_PUBLIC_PAGE_PREFIX`, `NEXT_PUBLIC_SHOW_POWERED_BY`, `SUPPORT_EMAIL`, `SUPPORT_PRIVACY_EMAIL`, `SUPPORT_BILLING_EMAIL`, `ADMIN_EMAILS`, `SIGNUPS_OPEN`, `SIGNUP_INVITE_ONLY`, `SIGNUP_INVITE_CODES`, `PUBLIC_DIRECTORY`, `UPLOADS_ENABLED`, `HANDLE_CHANGES`, `NEXT_PUBLIC_DEMO_ACCOUNT`, `DEMO_ACCOUNT_EMAIL`, `RATE_LIMIT_SIGNUP`, `RATE_LIMIT_LOGIN_IP`, `RATE_LIMIT_LOGIN_ACCOUNT`, `RATE_LIMIT_LEADS`, `RATE_LIMIT_UPLOADS`, `RATE_LIMIT_TRACK`.
 
-Sign in with **demo@frontdesk.app** / **demo1234**, or click *Explore the demo
-account* on the login screen.
+## Last month
+
+No commits since 2026-11-07. History: 7 commits on the default branch, 2026-08-30 (data layer and public pages, auth and dashboard, leads/analytics/studio/sharing/team/marketing site, multi-tenant configuration-driven rewrite, vCard and upload-safety fixes) and 2026-09-13 (browser test suites committed, rate limits made configurable). One more branch, `claude/repo-code-analysis-y4n1k7`, holds a later README.
+
+## Gaps and risks
+
+- No payment processor (`changePlanAction` in `src/lib/actions/account.ts` only changes the plan); no email sending (leads are only stored).
+- Rate limiting is in-process, so it is per instance. SQLite limits it to one box.
+- The one-click demo sign-in (`NEXT_PUBLIC_DEMO_ACCOUNT`) signs anyone in as the demo tenant and defaults to on outside production; it must be off in a real deployment. A demo account password is set in `scripts/seed.ts` and was printed in the earlier README (not repeated here).
+- Browser tests were not run here.
+- No real secrets committed; `.env.example` holds placeholders only.
 
 ---
+
+# Reference: product details (from the earlier README)
 
 ## What's in it
 
@@ -76,7 +113,7 @@ details (which seed your quick-action buttons), a theme, and your handle.
 
 ---
 
-## Architecture
+## Architecture (from the earlier README)
 
 ```
 src/
@@ -248,12 +285,11 @@ there is no signing secret to manage.
 
 ## Demo accounts
 
-`npm run seed` creates seven businesses across six verticals. All of them use
-the password **demo1234**.
+`npm run seed` creates seven businesses across six verticals. All of them share one demo password, set in `scripts/seed.ts`.
 
 | Page | Business | Vertical |
 | --- | --- | --- |
-| `/p/nora-vance` | Vance & Co. Realty | Real estate (demo@frontdesk.app) |
+| `/p/nora-vance` | Vance & Co. Realty | Real estate (the demo account) |
 | `/p/atlas-motorworks` | Atlas Motorworks | Automotive |
 | `/p/ember-supper-club` | Ember Supper Club | Restaurant |
 | `/p/studio-lune` | Studio Lune | Beauty |
